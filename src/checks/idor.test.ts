@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import {
+  collectionPathOf,
+  idor,
+  substitutePath,
+} from "./idor.js";
+import {
+  fakeHttp,
+  makeConfig,
+  makeEndpoint,
+  resp,
+  type Handler,
+} from "../../test/helpers.js";
+
+const bothTokens = { a: "TA", b: "TB" };
+const userEndpoint = () =>
+  makeEndpoint({ path: "/users/{id}", pathParams: ["id"] });
+
+/** Routes the collection list plus a per-token resource read. */
+function router(resource: Handler): Handler {
+  return (path, opts) => {
+    if (path === "/users") {
+      return resp({ status: 200, bodyText: JSON.stringify([{ id: "alice" }]) });
+    }
+    return resource(path, opts);
+  };
+}
+
+describe("idor", () => {
+  it("skips cleanly when both tokens aren't provided", async () => {
+    const { client, calls } = fakeHttp(() => resp());
+    const findings = await idor.run({
+      endpoint: userEndpoint(),
+      http: client,
+      config: makeConfig({ tokens: { a: "only-a" } }),
+    });
+    expect(findings).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("does not apply to endpoints without an object id", async () => {
+    const { client } = fakeHttp(() => resp());
+    const findings = await idor.run({
+      endpoint: makeEndpoint({ path: "/users" }),
+      http: client,
+      config: makeConfig({ tokens: bothTokens }),
+    });
+    expect(findings).toEqual([]);
+  });
+
+  it("fails when token B reads token A's resource (identical body)", async () => {
+    const { client, calls } = fakeHttp(
+      router(() => resp({ status: 200, bodyText: '{"id":"alice"}' })),
+    );
+    const findings = await idor.run({
+      endpoint: userEndpoint(),
+      http: client,
+      config: makeConfig({ tokens: bothTokens }),
+    });
+    expect(findings[0]!.severity).toBe("fail");
+    expect(findings[0]!.owaspRef).toBe("API1:2023");
+    // one collection read + one read per token — no enumeration.
+    expect(calls).toHaveLength(3);
+  });
+
+  it("passes when token B is denied", async () => {
+    const { client } = fakeHttp(
+      router((_path, opts) =>
+        opts?.token === "b"
+          ? resp({ status: 403 })
+          : resp({ status: 200, bodyText: '{"id":"alice"}' }),
+      ),
+    );
+    const findings = await idor.run({
+      endpoint: userEndpoint(),
+      http: client,
+      config: makeConfig({ tokens: bothTokens }),
+    });
+    expect(findings[0]!.severity).toBe("pass");
+  });
+
+  it("warns when token B gets 2xx but a different body", async () => {
+    const { client } = fakeHttp(
+      router((_path, opts) =>
+        opts?.token === "b"
+          ? resp({ status: 200, bodyText: '{"id":"bobs-own"}' })
+          : resp({ status: 200, bodyText: '{"id":"alice"}' }),
+      ),
+    );
+    const findings = await idor.run({
+      endpoint: userEndpoint(),
+      http: client,
+      config: makeConfig({ tokens: bothTokens }),
+    });
+    expect(findings[0]!.severity).toBe("warn");
+  });
+
+  it("is inconclusive when no id can be obtained", async () => {
+    const { client } = fakeHttp(() => resp({ status: 500 }));
+    const findings = await idor.run({
+      endpoint: userEndpoint(),
+      http: client,
+      config: makeConfig({ tokens: bothTokens }),
+    });
+    expect(findings[0]!.severity).toBe("warn");
+    expect(findings[0]!.message).toContain("could not obtain an id");
+  });
+});
+
+describe("idor path helpers", () => {
+  it("derives a collection path by dropping a trailing id segment", () => {
+    expect(collectionPathOf("/users/{id}")).toBe("/users");
+    expect(collectionPathOf("/users")).toBeUndefined();
+    expect(collectionPathOf("/orgs/{orgId}/users/{id}")).toBeUndefined();
+  });
+
+  it("substitutes the last param with the id and others with a placeholder", () => {
+    expect(
+      substitutePath(makeEndpoint({ path: "/users/{id}" }), "alice"),
+    ).toBe("/users/alice");
+    expect(
+      substitutePath(
+        makeEndpoint({ path: "/orgs/{orgId}/users/{id}" }),
+        "alice",
+      ),
+    ).toBe("/orgs/1/users/alice");
+  });
+});

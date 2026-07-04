@@ -1,0 +1,73 @@
+{
+  "openapi": "3.0.0",
+  "info": { "title": "apicheck test API", "version": "1.0.0" },
+  "security": [{ "bearerAuth": [] }],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer" }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "security": [],
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/public/info": {
+      "get": {
+        "operationId": "publicInfo",
+        "security": [],
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/session": {
+      "get": {
+        "operationId": "session",
+        "security": [],
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/legacy": {
+      "get": {
+        "operationId": "legacy",
+        "security": [],
+        "deprecated": true,
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/users": {
+      "get": {
+        "operationId": "listUsers",
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/users/{id}": {
+      "get": {
+        "operationId": "getUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/admin/config": {
+      "get": {
+        "operationId": "adminConfig",
+        "responses": { "200": { "description": "ok" } }
+      }
+    },
+    "/orders": {
+      "post": {
+        "operationId": "createOrder",
+        "responses": { "201": { "description": "created" } }
+      }
+    }
+  }
+}
