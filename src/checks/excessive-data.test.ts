@@ -91,4 +91,17 @@ describe("excessive-data", () => {
       }),
     ).toEqual([]);
   });
+
+  it("sends as identity A when only a custom auth header is configured", async () => {
+    const { client, calls } = fakeHttp(() => resp({ status: 200 }));
+    await excessiveData.run({
+      endpoint: makeEndpoint({ path: "/items" }),
+      http: client,
+      config: makeConfig({
+        rateLimitBurst: 1,
+        authHeaders: { a: { "X-API-Key": "KA" } },
+      }),
+    });
+    expect(calls[0]!.opts?.token).toBe("a");
+  });
 });

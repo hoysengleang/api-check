@@ -6,6 +6,45 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `--only <check>` and `--skip <check>` (repeatable, also `only` / `skip` in the
+  config file) choose which per-endpoint and scan-level checks run. An unknown
+  name, or a selection that leaves no checks, exits `2`.
+- Path parameters are filled with the spec's own `example`, `examples`, `default`
+  or `enum` value instead of always `1`, which reduces "inconclusive" warnings.
+  OpenAPI 3 and Swagger 2 are supported.
+
+### Changed
+
+- Because the base URL's path prefix is now kept, a base URL that repeats a prefix
+  already present in the spec's paths requests it twice; drop it from the base
+  URL. The shadow-endpoint probe also runs under the prefix, not at the host root.
+
+### Fixed
+
+- The base URL's path prefix was dropped, so `https://host/api/v1` scanned
+  `https://host/users` instead of `https://host/api/v1/users`.
+- A spec path such as `//other-host/x` could send credentials to another host.
+  Requests now always stay on the base URL's origin and under its prefix.
+- idor and bfla were skipped, and rate-limit, cookie-flags and excessive-data ran
+  unauthenticated, when identities were set with `--auth-header-a/-b`.
+- Blank auth header values no longer count as a configured identity.
+- Operations with optional auth (`security: [{}, …]`) were treated as requiring
+  it, so missing-auth reported a false failure.
+- `--concurrency`, `--rate-limit-burst` and `--timeout` reject anything but a
+  positive whole number, instead of reading `8abc` as `8`.
+- The version in `--version`, SARIF output and the user agent comes from
+  `package.json`, and the user agent links to the right repository.
+- A malformed `--auth-header-a/-b` value was printed in the error, which could leak
+  a key into CI logs.
+- idor reported a false failure on public endpoints.
+- Large `--json` and `--sarif` output could be cut off when piped.
+- A scan that tested nothing exited `0`. It now exits `2` when the API never
+  responds, no endpoint matches the filters, or no selected check applies.
+- `--timeout` values too large for a timer are rejected.
+- The CLI hung on terminals that report a width of 0 columns.
+
 ## [0.1.0]
 
 Initial release.

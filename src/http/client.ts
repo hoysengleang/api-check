@@ -1,5 +1,7 @@
 import { request } from "undici";
+import { hasAuthHeaders } from "../identity.js";
 import { isSafeMethod, type HttpMethod } from "../types.js";
+import { USER_AGENT } from "../version.js";
 
 export type TokenLabel = "a" | "b" | "none";
 
@@ -38,7 +40,7 @@ export interface HttpClientOptions {
   baseUrl: string;
   tokens: { a?: string | undefined; b?: string | undefined };
   /**
-   * Custom auth headers per identity. When present for a label they REPLACE the
+   * Custom auth headers per identity. When non-blank for a label they REPLACE the
    * Bearer header derived from `tokens`, enabling API-key / cookie / custom
    * schemes (e.g. `{ a: { "x-api-key": "…" } }`).
    */
@@ -57,7 +59,22 @@ export interface HttpClientOptions {
   retries?: number;
 }
 
-const DEFAULT_USER_AGENT = "apicheck/0.1 (+https://github.com/apicheck)";
+/**
+ * Append a spec path to the base URL, keeping the base's own path prefix.
+ *
+ * The origin always comes from `baseUrl`: the path is only ever placed after
+ * `origin + prefix + "/"`, so one like `//other-host/x` can't send credentials
+ * elsewhere. Dot segments that climb out of the prefix are refused.
+ */
+export function resolveUrl(baseUrl: string, path: string): string {
+  const base = new URL(baseUrl);
+  const root = `${base.origin}${base.pathname.replace(/\/+$/, "")}/`;
+  const url = new URL(root + path.replace(/^[/\\]+/, "")).toString();
+  if (!url.startsWith(root)) {
+    throw new Error(`Refusing to request "${path}": it resolves outside the base URL`);
+  }
+  return url;
+}
 
 /**
  * A thin, shared wrapper over undici that every check uses.
@@ -86,6 +103,9 @@ export class HttpClient {
   private paceChain: Promise<void> = Promise.resolve();
   private lastStartAt = 0;
 
+  /** Requests made vs. fully answered, so a scan that reached nothing is visible. */
+  readonly stats = { sent: 0, answered: 0 };
+
   constructor(opts: HttpClientOptions) {
     this.baseUrl = opts.baseUrl;
     this.tokens = opts.tokens;
@@ -95,7 +115,7 @@ export class HttpClient {
     this.concurrency = Math.max(1, opts.concurrency ?? 8);
     this.maxBodyBytes = opts.maxBodyBytes ?? 256 * 1024;
     this.retries = Math.max(0, opts.retries ?? 1);
-    this.userAgent = DEFAULT_USER_AGENT;
+    this.userAgent = USER_AGENT;
   }
 
   /** Send a safe (GET/HEAD/OPTIONS) request. Throws if an unsafe method leaks in. */
@@ -145,8 +165,9 @@ export class HttpClient {
     extraHeaders: Record<string, string> | undefined,
     burst: boolean,
   ): Promise<HttpResponse> {
-    const url = new URL(path, this.baseUrl).toString();
+    const url = resolveUrl(this.baseUrl, path);
     const headers = this.buildHeaders(token, extraHeaders);
+    this.stats.sent++;
 
     let lastErr: unknown;
     for (let attempt = 0; attempt <= this.retries; attempt++) {
@@ -161,6 +182,7 @@ export class HttpClient {
           maxRedirections: 0,
         });
         const bodyText = await readCapped(res.body, this.maxBodyBytes);
+        this.stats.answered++;
         return {
           status: res.statusCode,
           headers: normalizeHeaders(res.headers),
@@ -193,7 +215,7 @@ export class HttpClient {
 
     // Custom auth headers for this identity replace the default Bearer header.
     const custom = token === "a" ? this.authHeaders.a : this.authHeaders.b;
-    if (custom && Object.keys(custom).length > 0) {
+    if (hasAuthHeaders(custom)) {
       for (const [name, value] of Object.entries(custom)) {
         headers[name.toLowerCase()] = value;
       }

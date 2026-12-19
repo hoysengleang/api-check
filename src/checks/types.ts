@@ -61,13 +61,19 @@ export interface ScanCheck {
 }
 
 /**
- * Build a concrete, requestable path from a templated endpoint path by
- * substituting a benign placeholder for each `{param}`. Header/auth reads don't
- * need a real id; a placeholder that yields a 404 still carries the response
- * headers and status we inspect.
+ * The URL-encoded value for one path param: the spec's own example, or "1".
+ * Header/auth reads don't need a real id; a placeholder that yields a 404 still
+ * carries the response headers and status we inspect.
  */
-export function concretePath(endpoint: Endpoint, placeholder = "1"): string {
-  return endpoint.path.replace(/\{[^}]+\}/g, placeholder);
+export function pathParamValue(endpoint: Endpoint, name: string): string {
+  return encodeURIComponent(endpoint.pathParamValues.get(name) ?? "1");
+}
+
+/** Build a concrete, requestable path by filling in each `{param}`. */
+export function concretePath(endpoint: Endpoint): string {
+  return endpoint.path.replace(/\{([^}]+)\}/g, (_token, name: string) =>
+    pathParamValue(endpoint, name),
+  );
 }
 
 /** Convenience for the `endpoint` field of a Finding, e.g. "GET /users/{id}". */

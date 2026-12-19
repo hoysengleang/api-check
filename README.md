@@ -61,6 +61,12 @@ apicheck scan https://staging.example.com \
 
 `baseUrl` and `--spec` may instead come from a [config file](#config-file).
 
+Spec paths are appended to `baseUrl`, including any path prefix: with
+`https://host/api/v1`, the spec path `/users` is requested at
+`https://host/api/v1/users`. Include the prefix yourself if your spec declares it
+in `servers` or `basePath`, since apicheck doesn't read those. Requests never
+leave the base URL, and that includes the shadow-endpoint probe.
+
 Options:
 
 | Flag | Meaning |
@@ -71,6 +77,8 @@ Options:
 | `--auth-header-a`, `--auth-header-b` | Custom auth header per identity, `"Name: Value"` (repeatable) — for API-key/cookie/custom schemes |
 | `--include <glob>` | Only scan paths matching this glob (repeatable) |
 | `--exclude <glob>` | Skip paths matching this glob (repeatable) |
+| `--only <check>` | Run only this check (repeatable) — see [Choosing checks](#choosing-checks) |
+| `--skip <check>` | Don't run this check (repeatable) |
 | `--concurrency <n>` | Max concurrent requests (default 8, max 20) |
 | `--rate-limit-burst <n>` | Burst size for the rate-limit check (default 20, max 100) |
 | `--timeout <ms>` | Per-request timeout (default 10000) |
@@ -87,7 +95,30 @@ probe. `--sarif` takes precedence over `--json`; in both machine-output modes
 stdout is a single valid document (spinner/logs go to stderr).
 
 Exit code is `1` when any finding meets `--fail-on`, so it works as a CI gate.
-Configuration or spec errors exit `2`.
+Configuration or spec errors exit `2`, and so does a scan that tested nothing:
+the API never responded, no endpoint matched, or no selected check applied.
+
+### Choosing checks
+
+`--only` and `--skip` take a name from the [Checks](#checks) tables, per-endpoint
+or scan-level. `--skip` wins over `--only`.
+
+```bash
+apicheck scan … --only idor --only bfla     # just the authorization checks
+apicheck scan … --skip rate-limit           # everything except the burst
+```
+
+An unknown name, or a selection that leaves nothing to run, is an error (exit
+`2`), so a typo can't quietly disable a check in CI.
+
+### Path parameters
+
+For a path like `/users/{id}`, apicheck fills in the value your spec gives for the
+parameter: its `example`, the first of its `examples`, then the schema's
+`example`, `default`, or first `enum` value. Without one it sends `1`, which often
+returns 404 and an "inconclusive" warning, so adding examples to your spec makes
+results more useful. The idor check ignores these values for the object id and
+only uses an id read from identity A's own collection.
 
 ### Config file
 
@@ -104,11 +135,15 @@ flags override the file**.
   "include": ["/v1/**"],
   "exclude": ["/admin/**"],
   "ignore": ["rate-limit:GET /health"],
+  "skip": ["inventory-drift"],
   "rateLimitBurst": 20,
   "failOn": "warn",
   "authorized": true
 }
 ```
+
+`only` works here too. A flag such as `--skip` replaces the file's list of the
+same name.
 
 ### Suppressing findings
 
@@ -133,7 +168,7 @@ Per-endpoint checks:
 | security-headers | API8:2023 | Missing HSTS / nosniff / frame protection / cache-control |
 | missing-auth | API5:2023 / API2:2023 | Auth-required endpoints returning data unauthenticated |
 | rate-limit | API4:2023 | No throttling under a bounded (unpaced, hard-capped) burst |
-| idor | API1:2023 | Token B reading token A's object (broken object-level auth) |
+| idor | API1:2023 | Identity B reading identity A's object (broken object-level auth) |
 | excessive-data | API3:2023 | Sensitive fields (password, secret, token, …) in responses |
 | cors | API8:2023 | Reflective / wildcard CORS (worst with credentials) |
 | cookie-flags | API8:2023 | Set-Cookie missing Secure / HttpOnly / SameSite |

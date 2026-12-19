@@ -16,17 +16,25 @@ import type { AddressInfo } from "node:net";
  * - GET /debug, /actuator/env → undocumented, present (shadow-endpoints)
  */
 export const VALID_TOKENS = new Set(["Bearer TOKEN_A", "Bearer TOKEN_B"]);
+/** The same two identities for APIs that use `X-API-Key` instead of Bearer. */
+export const VALID_API_KEYS = new Set(["KEY_A", "KEY_B"]);
 
-export async function startMockApi(port = 0): Promise<{
+/** With `basePath` (e.g. "/api/v1") every route lives under it; all else is 404. */
+export async function startMockApi(port = 0, basePath = ""): Promise<{
   server: Server;
   baseUrl: string;
 }> {
   let healthHits = 0;
 
   const server = createServer((req, res) => {
-    const path = new URL(req.url ?? "/", "http://localhost").pathname;
+    const fullPath = new URL(req.url ?? "/", "http://localhost").pathname;
+    const path = fullPath.startsWith(`${basePath}/`)
+      ? fullPath.slice(basePath.length)
+      : "(outside base path)";
     const method = req.method ?? "GET";
-    const auth = req.headers.authorization;
+    const authenticated =
+      VALID_TOKENS.has(req.headers.authorization ?? "") ||
+      VALID_API_KEYS.has(String(req.headers["x-api-key"] ?? ""));
     const origin = req.headers.origin;
 
     const send = (
@@ -82,7 +90,7 @@ export async function startMockApi(port = 0): Promise<{
 
     const userMatch = /^\/users\/([^/]+)$/.exec(path);
     if (userMatch && method === "GET") {
-      if (!auth || !VALID_TOKENS.has(auth)) {
+      if (!authenticated) {
         send(401, {}, { error: "unauthorized" });
         return;
       }
@@ -96,7 +104,7 @@ export async function startMockApi(port = 0): Promise<{
     }
 
     if (path === "/admin/config" && method === "GET") {
-      if (!auth || !VALID_TOKENS.has(auth)) {
+      if (!authenticated) {
         send(401, {}, { error: "unauthorized" });
         return;
       }
@@ -129,5 +137,5 @@ export async function startMockApi(port = 0): Promise<{
 
   await new Promise<void>((resolve) => server.listen(port, "127.0.0.1", resolve));
   const bound = (server.address() as AddressInfo).port;
-  return { server, baseUrl: `http://127.0.0.1:${bound}` };
+  return { server, baseUrl: `http://127.0.0.1:${bound}${basePath}` };
 }

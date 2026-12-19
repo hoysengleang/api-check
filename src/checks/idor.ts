@@ -1,6 +1,7 @@
+import { hasIdentity } from "../identity.js";
 import type { Endpoint } from "../types.js";
 import type { Check, Finding } from "./types.js";
-import { endpointLabel } from "./types.js";
+import { endpointLabel, pathParamValue } from "./types.js";
 
 const NAME = "idor";
 const OWASP = "API1:2023";
@@ -22,7 +23,7 @@ export const idor: Check = {
     const { endpoint, http, config } = ctx;
 
     // Skip cleanly without both identities, or when there's no object id.
-    if (!config.tokens.a || !config.tokens.b) return [];
+    if (!hasIdentity(config, "a") || !hasIdentity(config, "b")) return [];
     if (endpoint.method !== "GET" || endpoint.pathParams.length === 0) return [];
 
     const label = endpointLabel(endpoint);
@@ -50,6 +51,23 @@ export const idor: Check = {
     if (resB.status >= 200 && resB.status < 300) {
       const aReadable = resA.status >= 200 && resA.status < 300;
       if (aReadable && resB.bodyText.length > 0 && resB.bodyText === resA.bodyText) {
+        // Where the spec declares no auth, identical bodies are expected if the
+        // object is public. One anonymous read of the same id tells them apart.
+        if (!endpoint.requiresAuth) {
+          const anon = await http.request(targetPath, { token: "none" });
+          if (anon.status >= 200 && anon.status < 300 && anon.bodyText === resA.bodyText) {
+            return [
+              {
+                check: NAME,
+                endpoint: label,
+                severity: "pass",
+                message:
+                  "public endpoint — the spec declares no auth and the object is readable without credentials",
+                owaspRef: OWASP,
+              },
+            ];
+          }
+        }
         return [
           {
             check: NAME,
@@ -107,7 +125,7 @@ export function collectionPathOf(path: string): string | undefined {
   return collection;
 }
 
-/** Replace the last `{param}` with `id`; fill any other params with "1". */
+/** Replace the last `{param}` with `id`; fill any other params from the spec. */
 export function substitutePath(endpoint: Endpoint, id: string): string {
   let seenLast = false;
   const params = [...endpoint.path.matchAll(/\{[^}]+\}/g)].map((m) => m[0]);
@@ -117,7 +135,7 @@ export function substitutePath(endpoint: Endpoint, id: string): string {
       seenLast = true;
       return encodeURIComponent(id);
     }
-    return "1";
+    return pathParamValue(endpoint, token.slice(1, -1));
   });
 }
 

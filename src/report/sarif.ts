@@ -1,6 +1,7 @@
 import { checks } from "../checks/index.js";
 import { scanChecks } from "../checks/scan-index.js";
 import type { Finding, Severity } from "../checks/types.js";
+import { VERSION } from "../version.js";
 
 /**
  * Minimal SARIF 2.1.0 output so findings flow into code-scanning dashboards
@@ -14,7 +15,6 @@ import type { Finding, Severity } from "../checks/types.js";
 const SARIF_SCHEMA =
   "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json";
 const TOOL_NAME = "apicheck";
-const TOOL_VERSION = "0.1.0";
 const INFO_URI = "https://owasp.org/API-Security/";
 
 export interface SarifRule {
@@ -93,7 +93,7 @@ export function buildSarifReport(findings: Finding[]): SarifLog {
         tool: {
           driver: {
             name: TOOL_NAME,
-            version: TOOL_VERSION,
+            version: VERSION,
             informationUri: INFO_URI,
             rules,
           },

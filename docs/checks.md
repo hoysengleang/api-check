@@ -68,7 +68,8 @@ The one check that deliberately bursts. Keep it **bounded and safe.**
 
 ## 4. idor  (API1:2023 — Broken Object Level Authorization)
 
-Highest value; build last. Requires `config.tokens.a` and `config.tokens.b`.
+Highest value; build last. Requires both identities;
+test with `hasIdentity(config, "a" | "b")`, never `config.tokens` directly.
 
 - Applies to endpoints with an object id path param (e.g. `/users/{id}`,
   `/orders/{id}`).
@@ -77,6 +78,8 @@ Highest value; build last. Requires `config.tokens.a` and `config.tokens.b`.
 - Step 2: as **token B**, GET that same id.
 - Interpret:
   - B gets `2xx` with A's resource → `fail`: broken object-level authorization.
+    If the spec declares no auth, read the same id once with no credentials first;
+    if that returns the same body the object is public → `pass`.
   - B gets `403` / `404` → `pass`: correctly isolated.
   - inconclusive (can't obtain an id, ambiguous response) → `warn`.
 - **Non-destructive proof only:** a single cross-read comparison. Never enumerate

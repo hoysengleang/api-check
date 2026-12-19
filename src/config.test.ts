@@ -20,6 +20,8 @@ describe("loadConfig", () => {
     expect(config.include).toEqual([]);
     expect(config.exclude).toEqual([]);
     expect(config.ignore).toEqual([]);
+    expect(config.only).toEqual([]);
+    expect(config.skip).toEqual([]);
   });
 
   it("passes through filters, auth headers, and ignore rules", () => {

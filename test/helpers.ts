@@ -52,6 +52,7 @@ export function makeEndpoint(overrides: Partial<Endpoint> = {}): Endpoint {
     path: "/x",
     requiresAuth: false,
     pathParams: [],
+    pathParamValues: new Map(),
     deprecated: false,
     ...overrides,
   };
@@ -66,6 +67,8 @@ export function makeConfig(overrides: Partial<ScanConfig> = {}): ScanConfig {
     include: [],
     exclude: [],
     ignore: [],
+    only: [],
+    skip: [],
     concurrency: 8,
     rateLimitBurst: 20,
     timeoutMs: 10_000,

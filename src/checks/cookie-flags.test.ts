@@ -63,4 +63,17 @@ describe("cookie-flags", () => {
     expect(findings[0]!.message).toContain("bad:");
     expect(findings[0]!.message).not.toContain("good:");
   });
+
+  it("sends as identity A when only a custom auth header is configured", async () => {
+    const { client, calls } = fakeHttp(() => resp({ status: 200 }));
+    await cookieFlags.run({
+      endpoint: makeEndpoint({ path: "/items" }),
+      http: client,
+      config: makeConfig({
+        rateLimitBurst: 1,
+        authHeaders: { a: { "X-API-Key": "KA" } },
+      }),
+    });
+    expect(calls[0]!.opts?.token).toBe("a");
+  });
 });

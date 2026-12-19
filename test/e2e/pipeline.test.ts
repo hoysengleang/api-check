@@ -116,3 +116,47 @@ describe("end-to-end scan against the mock API", () => {
     expect(decideExitCode(findings, "fail")).toBe(1);
   });
 });
+
+describe("end-to-end scan with a base path and API-key identities", () => {
+  let prefixed: Finding[];
+  let prefixedServer: Server;
+
+  beforeAll(async () => {
+    const mock = await startMockApi(0, "/api/v1");
+    prefixedServer = mock.server;
+    const config = loadConfig({
+      baseUrl: mock.baseUrl,
+      specPath: SPEC,
+      authHeaders: { a: { "X-API-Key": "KEY_A" }, b: { "X-API-Key": "KEY_B" } },
+      rateLimitBurst: 5,
+      authorized: true,
+    });
+    const http = new HttpClient({
+      baseUrl: config.baseUrl,
+      tokens: config.tokens,
+      authHeaders: config.authHeaders,
+      timeoutMs: config.timeoutMs,
+    });
+    prefixed = await runChecks(
+      await discoverEndpoints(config.specPath),
+      http,
+      config,
+    );
+  }, 30_000);
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => prefixedServer.close(() => resolve()));
+  });
+
+  it.each([
+    ["missing-auth", "GET /users", "fail"],
+    ["missing-auth", "GET /users/{id}", "pass"],
+    ["idor", "GET /users/{id}", "fail"],
+    ["bfla", "GET /admin/config", "fail"],
+    ["excessive-data", "GET /users/{id}", "fail"],
+    ["shadow-endpoints", "GET /debug", "fail"],
+  ])("%s on %s is %s", (check, endpoint, severity) => {
+    const hit = prefixed.find((f) => f.check === check && f.endpoint === endpoint);
+    expect(hit?.severity).toBe(severity);
+  });
+});
