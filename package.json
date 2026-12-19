@@ -1,5 +1,5 @@
 {
-  "name": "@houysengleang/apicheck",
+  "name": "@hoysengleang/apicheck",
   "version": "0.1.0",
   "description": "Non-destructive CLI that scans your own HTTP APIs for common security and hygiene problems, mapped to the OWASP API Security Top 10.",
   "type": "module",
@@ -36,13 +36,13 @@
   ],
   "author": "apicheck contributors",
   "license": "MIT",
-  "homepage": "https://github.com/hoysengleang/apicheck#readme",
+  "homepage": "https://github.com/hoysengleang/api-check#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hoysengleang/apicheck.git"
+    "url": "git+https://github.com/hoysengleang/api-check.git"
   },
   "bugs": {
-    "url": "https://github.com/hoysengleang/apicheck/issues"
+    "url": "https://github.com/hoysengleang/api-check/issues"
   },
   "publishConfig": {
     "access": "public"

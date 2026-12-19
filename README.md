@@ -8,7 +8,7 @@
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
 ![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
 <!-- After you push to GitHub / publish to npm, add:
-![CI](https://github.com/hoysengleang/apicheck/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/hoysengleang/api-check/actions/workflows/ci.yml/badge.svg)
 ![npm](https://img.shields.io/npm/v/@hoysengleang/apicheck) -->
 
 A small, **non-destructive** command-line tool that scans your **own** HTTP APIs
