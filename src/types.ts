@@ -34,6 +34,8 @@ export interface Endpoint {
   requiresAuth: boolean;
   /** Names of the `{…}` params in the path, e.g. ["id"]. */
   pathParams: string[];
+  /** Usable example values from the spec, by param name (not URL-encoded). */
+  pathParamValues: ReadonlyMap<string, string>;
   /** The operation's `deprecated: true` flag from the spec. */
   deprecated: boolean;
 }

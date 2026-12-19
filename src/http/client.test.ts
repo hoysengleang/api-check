@@ -1,7 +1,8 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { HttpClient, type HttpRequestOptions } from "./client.js";
+import pkg from "../../package.json" with { type: "json" };
+import { HttpClient, resolveUrl, type HttpRequestOptions } from "./client.js";
 
 let server: Server;
 let baseUrl: string;
@@ -22,6 +23,8 @@ beforeAll(async () => {
     res.end(
       JSON.stringify({
         method: req.method,
+        path: req.url,
+        userAgent: req.headers["user-agent"] ?? null,
         auth: req.headers.authorization ?? null,
         apiKey: req.headers["x-api-key"] ?? null,
       }),
@@ -77,6 +80,34 @@ describe("HttpClient", () => {
     expect(body.auth).toBeNull(); // custom header replaces Bearer
   });
 
+  it("keeps the base URL's path prefix, with or without a trailing slash", async () => {
+    for (const prefix of ["/api/v1", "/api/v1/"]) {
+      const res = await client({ baseUrl: `${baseUrl}${prefix}` }).request("/users?x=1");
+      expect(JSON.parse(res.bodyText).path).toBe("/api/v1/users?x=1");
+    }
+  });
+
+  it("never lets a spec path redirect credentials to another origin", async () => {
+    // Port 1 refuses connections, so escaping the origin fails this test locally.
+    const res = await client().request("//127.0.0.1:1/x", { token: "a" });
+    expect(JSON.parse(res.bodyText).path).toBe("/127.0.0.1:1/x");
+  });
+
+  it("falls back to the Bearer token when the custom auth headers are blank", async () => {
+    const res = await client({ authHeaders: { a: { "X-API-Key": "" } } }).request(
+      "/echo",
+      { token: "a" },
+    );
+    expect(JSON.parse(res.bodyText).auth).toBe("Bearer TOKEN_A");
+  });
+
+  it("identifies itself with the package version and repository", async () => {
+    const res = await client().request("/echo");
+    expect(JSON.parse(res.bodyText).userAgent).toBe(
+      `apicheck/${pkg.version} (+https://github.com/hoysengleang/apicheck)`,
+    );
+  });
+
   it("refuses unsafe methods through request()", () => {
     const opts = { method: "DELETE" } as unknown as HttpRequestOptions;
     expect(() => client().request("/echo", opts)).toThrow(/unsafe method/i);
@@ -114,5 +145,38 @@ describe("HttpClient", () => {
     ]);
     // No pacing ⇒ all three go at once, well under the paced ~80ms floor.
     expect(Date.now() - started).toBeLessThan(60);
+  });
+});
+
+describe("resolveUrl", () => {
+  it("joins the path onto the base path", () => {
+    expect(resolveUrl("https://h/api/v1", "/users")).toBe("https://h/api/v1/users");
+    expect(resolveUrl("https://h/api/v1/", "/users")).toBe("https://h/api/v1/users");
+    expect(resolveUrl("https://h", "/users")).toBe("https://h/users");
+    expect(resolveUrl("https://h:8443/", "users/")).toBe("https://h:8443/users/");
+  });
+
+  it.each([
+    "//evil.test/x",
+    "///evil.test/x",
+    "/\\evil.test/x",
+    "\\\\evil.test/x",
+    "https://evil.test/x",
+    "/\t/evil.test/x",
+    "@evil.test/x",
+    ":80@evil.test/x",
+  ])("keeps the configured origin and prefix for %j", (path) => {
+    for (const base of ["https://h", "https://h/api"]) {
+      const url = new URL(resolveUrl(base, path));
+      expect(url.origin).toBe("https://h");
+      expect(url.username).toBe("");
+      expect(url.pathname.startsWith(new URL(base).pathname)).toBe(true);
+    }
+  });
+
+  it("refuses a path that climbs out of the base path", () => {
+    expect(() => resolveUrl("https://h/api/v1", "/../../admin")).toThrow(/outside/);
+    expect(() => resolveUrl("https://h/api/v1", "/%2e%2e/admin")).toThrow(/outside/);
+    expect(() => resolveUrl("https://h/api/v1", "/../v10/admin")).toThrow(/outside/);
   });
 });

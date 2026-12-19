@@ -1,12 +1,11 @@
 import type { Endpoint } from "./types.js";
 import type { HttpClient } from "./http/client.js";
 import type { ScanConfig } from "./config.js";
-import { checks } from "./checks/index.js";
-import { scanChecks } from "./checks/scan-index.js";
 import { endpointLabel, type Finding } from "./checks/types.js";
+import { selectChecks } from "./select-checks.js";
 
 /**
- * Run every registered check against every endpoint, then every scan-level check
+ * Run every selected check against every endpoint, then every scan-level check
  * once over the whole set, and collect the findings. A check throwing (a genuine
  * operational failure) is caught and downgraded to a `warn` so one bad check
  * never aborts the scan.
@@ -16,6 +15,7 @@ export async function runChecks(
   http: HttpClient,
   config: ScanConfig,
 ): Promise<Finding[]> {
+  const { checks, scanChecks } = selectChecks(config);
   const findings: Finding[] = [];
 
   for (const endpoint of endpoints) {

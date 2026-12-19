@@ -55,6 +55,17 @@ describe("bfla", () => {
     expect(calls[0]!.opts?.token).toBe("b");
   });
 
+  it("runs with a custom auth header for identity B", async () => {
+    const { client, calls } = fakeHttp(() => resp({ status: 200 }));
+    const findings = await bfla.run({
+      endpoint: adminEndpoint(),
+      http: client,
+      config: makeConfig({ authHeaders: { b: { "X-API-Key": "KB" } } }),
+    });
+    expect(findings[0]?.severity).toBe("fail");
+    expect(calls[0]!.opts?.token).toBe("b");
+  });
+
   it("passes when token B is denied", async () => {
     const { client } = fakeHttp(() => resp({ status: 403 }));
     const findings = await bfla.run({

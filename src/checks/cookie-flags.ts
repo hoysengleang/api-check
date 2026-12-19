@@ -1,3 +1,4 @@
+import { hasIdentity } from "../identity.js";
 import type { Check, Finding } from "./types.js";
 import { concretePath, endpointLabel } from "./types.js";
 
@@ -20,7 +21,7 @@ export const cookieFlags: Check = {
     if (endpoint.method !== "GET") return [];
 
     const label = endpointLabel(endpoint);
-    const token = config.tokens.a ? "a" : "none";
+    const token = hasIdentity(config, "a") ? "a" : "none";
     const res = await http.request(concretePath(endpoint), {
       method: "GET",
       token,

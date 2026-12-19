@@ -8,10 +8,10 @@ import { discoverEndpoints } from "./discovery/openapi.js";
 import { filterEndpoints } from "./filter.js";
 import { applyIgnores } from "./ignore.js";
 import { HttpClient } from "./http/client.js";
-import { checks } from "./checks/index.js";
-import { scanChecks } from "./checks/scan-index.js";
 import type { Finding } from "./checks/types.js";
 import { runChecks } from "./runner.js";
+import { selectChecks } from "./select-checks.js";
+import { VERSION } from "./version.js";
 import { reportTerminal } from "./report/terminal.js";
 import { reportJson } from "./report/json.js";
 import { reportSarif } from "./report/sarif.js";
@@ -27,7 +27,7 @@ program
         "Only scan systems you own or are explicitly authorized to test.",
       ),
   )
-  .version("0.1.0");
+  .version(VERSION);
 
 const collect = (value: string, previous: string[]): string[] => [
   ...previous,
@@ -54,11 +54,11 @@ program
   )
   .option("--include <glob>", "Only scan paths matching this glob (repeatable)", collect, [])
   .option("--exclude <glob>", "Skip paths matching this glob (repeatable)", collect, [])
-  .option("--concurrency <n>", "Max concurrent requests", (v) => parseInt(v, 10))
-  .option("--rate-limit-burst <n>", "Burst size for rate-limit check", (v) =>
-    parseInt(v, 10),
-  )
-  .option("--timeout <ms>", "Per-request timeout in ms", (v) => parseInt(v, 10))
+  .option("--only <check>", "Run only this check (repeatable)", collect, [])
+  .option("--skip <check>", "Don't run this check; wins over --only (repeatable)", collect, [])
+  .option("--concurrency <n>", "Max concurrent requests")
+  .option("--rate-limit-burst <n>", "Burst size for rate-limit check")
+  .option("--timeout <ms>", "Per-request timeout in ms")
   .option("--fail-on <sev>", "Exit non-zero on this severity or higher (fail|warn)")
   .option("--json", "Emit machine-readable JSON to stdout (for CI)")
   .option(
@@ -76,11 +76,12 @@ program
     try {
       const config = loadConfig(mergeConfig(baseUrl, opts));
       const findings = await runScan(config, Boolean(opts.showPasses));
-      process.exit(decideExitCode(findings, config.failOn));
+      // Not process.exit(): it would cut off output still being written to a pipe.
+      process.exitCode = decideExitCode(findings, config.failOn);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       console.error(chalk.red(`\nError: ${msg}`));
-      process.exit(2);
+      process.exitCode = 2;
     }
   });
 
@@ -97,15 +98,17 @@ function mergeConfig(
 
   set("baseUrl", baseUrl);
   set("specPath", opts.spec);
-  set("concurrency", opts.concurrency);
-  set("rateLimitBurst", opts.rateLimitBurst);
-  set("timeoutMs", opts.timeout);
+  set("concurrency", parseCount("--concurrency", opts.concurrency));
+  set("rateLimitBurst", parseCount("--rate-limit-burst", opts.rateLimitBurst));
+  set("timeoutMs", parseCount("--timeout", opts.timeout));
   set("failOn", opts.failOn);
   if (opts.json) set("json", true);
   if (opts.sarif) set("sarif", true);
   if (opts.iAmAuthorized) set("authorized", true);
   if (opts.include.length > 0) set("include", opts.include);
   if (opts.exclude.length > 0) set("exclude", opts.exclude);
+  if (opts.only.length > 0) set("only", opts.only);
+  if (opts.skip.length > 0) set("skip", opts.skip);
 
   const tokens = { ...asObject(file["tokens"]) };
   if (opts.tokenA !== undefined) tokens["a"] = opts.tokenA;
@@ -113,8 +116,8 @@ function mergeConfig(
   if (Object.keys(tokens).length > 0) merged["tokens"] = tokens;
 
   const authHeaders = { ...asObject(file["authHeaders"]) };
-  const a = parseHeaders(opts.authHeaderA);
-  const b = parseHeaders(opts.authHeaderB);
+  const a = parseHeaders("--auth-header-a", opts.authHeaderA);
+  const b = parseHeaders("--auth-header-b", opts.authHeaderB);
   if (a) authHeaders["a"] = a;
   if (b) authHeaders["b"] = b;
   if (Object.keys(authHeaders).length > 0) merged["authHeaders"] = authHeaders;
@@ -132,19 +135,31 @@ async function runScan(
   config: ScanConfig,
   showPasses: boolean,
 ): Promise<Finding[]> {
+  const selected = selectChecks(config); // fail on a bad name before any request
+
   // In machine-output modes (JSON/SARIF), all human/log output goes to stderr
   // so stdout stays a single valid document.
   const machineOutput = config.json || config.sarif;
-  const spinner = ora({ stream: process.stderr, isEnabled: !machineOutput });
+  const spinner = ora({
+    stream: process.stderr,
+    // ora loops forever clearing lines on a terminal that reports 0 columns.
+    isEnabled: !machineOutput && process.stderr.columns !== 0,
+  });
 
   spinner.start("Discovering endpoints from spec…");
-  const discovered = await discoverEndpoints(config.specPath);
+  // A spinner left running after a failure would keep the process alive.
+  const discovered = await discoverEndpoints(config.specPath).finally(() =>
+    spinner.stop(),
+  );
   const endpoints = filterEndpoints(discovered, config.include, config.exclude);
   const filteredNote =
     endpoints.length !== discovered.length
       ? ` (${endpoints.length} after filters)`
       : "";
   spinner.succeed(`Discovered ${discovered.length} endpoints${filteredNote}`);
+  if (endpoints.length === 0) {
+    throw new Error("No endpoints to scan — check the spec and --include/--exclude");
+  }
 
   const http = new HttpClient({
     baseUrl: config.baseUrl,
@@ -156,7 +171,7 @@ async function runScan(
   });
 
   spinner.start(
-    `Running ${checks.length + scanChecks.length} check(s) on ${endpoints.length} endpoint(s)…`,
+    `Running ${selected.checks.length + selected.scanChecks.length} check(s) on ${endpoints.length} endpoint(s)…`,
   );
   const all = await runChecks(endpoints, http, config);
   spinner.succeed("Scan complete");
@@ -175,20 +190,47 @@ async function runScan(
   } else {
     reportTerminal(kept, showPasses);
   }
+
+  // A scan that tested nothing must not look like a clean one in CI.
+  if (http.stats.sent > 0 && http.stats.answered === 0) {
+    throw new Error(
+      `No response from ${new URL(config.baseUrl).origin} — nothing was tested`,
+    );
+  }
+  if (all.length === 0) {
+    throw new Error(
+      "Nothing was tested — no selected check applies (idor needs two identities, bfla needs identity B)",
+    );
+  }
   return kept;
 }
 
-function parseHeaders(items: string[]): Record<string, string> | undefined {
+/** The characters HTTP allows in a header name (RFC 9110 token). */
+const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/** Strict, because parseInt would accept "8abc" as 8 and turn "abc" into NaN. */
+function parseCount(flag: string, value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value) || Number(value) === 0) {
+    throw new Error(`${flag} must be a positive whole number, got "${value}"`);
+  }
+  return Number(value);
+}
+
+/** Errors never include the input: a malformed header is often a bare secret. */
+function parseHeaders(
+  flag: string,
+  items: string[],
+): Record<string, string> | undefined {
   if (items.length === 0) return undefined;
   const out: Record<string, string> = {};
   for (const item of items) {
     const idx = item.indexOf(":");
-    if (idx === -1) {
-      throw new Error(`Invalid auth header "${item}" — expected "Name: Value"`);
-    }
-    const name = item.slice(0, idx).trim();
+    const name = item.slice(0, Math.max(idx, 0)).trim();
     const value = item.slice(idx + 1).trim();
-    if (name === "") throw new Error(`Invalid auth header "${item}"`);
+    if (!HEADER_NAME.test(name)) {
+      throw new Error(`${flag} must look like "Name: Value" (value hidden)`);
+    }
     out[name] = value;
   }
   return out;
@@ -212,9 +254,11 @@ interface RawOpts {
   authHeaderB: string[];
   include: string[];
   exclude: string[];
-  concurrency?: number;
-  rateLimitBurst?: number;
-  timeout?: number;
+  only: string[];
+  skip: string[];
+  concurrency?: string;
+  rateLimitBurst?: string;
+  timeout?: string;
   failOn?: "fail" | "warn";
   json?: boolean;
   sarif?: boolean;

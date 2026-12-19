@@ -1,4 +1,5 @@
 import type { HttpResponse } from "../http/client.js";
+import { hasIdentity } from "../identity.js";
 import type { Check, Finding } from "./types.js";
 import { concretePath, endpointLabel } from "./types.js";
 
@@ -28,7 +29,7 @@ export const rateLimit: Check = {
     const label = endpointLabel(endpoint);
     const n = Math.min(config.rateLimitBurst, HARD_CAP);
     // Use identity A if available so auth-required endpoints return real 2xx.
-    const token = config.tokens.a ? "a" : "none";
+    const token = hasIdentity(config, "a") ? "a" : "none";
     const path = concretePath(endpoint);
 
     // A genuine burst: skip per-host pacing (still bounded by the concurrency

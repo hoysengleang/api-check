@@ -1,3 +1,4 @@
+import { hasIdentity } from "../identity.js";
 import type { Check, Finding } from "./types.js";
 import { concretePath, endpointLabel } from "./types.js";
 
@@ -49,7 +50,7 @@ export const excessiveData: Check = {
     if (endpoint.method !== "GET") return []; // safe reads only
 
     const label = endpointLabel(endpoint);
-    const token = config.tokens.a ? "a" : "none";
+    const token = hasIdentity(config, "a") ? "a" : "none";
     const res = await http.request(concretePath(endpoint), {
       method: "GET",
       token,

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import pkg from "../../package.json" with { type: "json" };
 import type { Finding } from "../checks/types.js";
 import { buildSarifReport } from "./sarif.js";
 
@@ -34,6 +35,7 @@ describe("buildSarifReport", () => {
     expect(report.$schema).toContain("sarif");
     expect(report.runs).toHaveLength(1);
     expect(report.runs[0]!.tool.driver.name).toBe("apicheck");
+    expect(report.runs[0]!.tool.driver.version).toBe(pkg.version);
   });
 
   it("registers a rule per check in the registry", () => {

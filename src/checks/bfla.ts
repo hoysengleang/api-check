@@ -1,3 +1,4 @@
+import { hasIdentity } from "../identity.js";
 import type { Check, Finding } from "./types.js";
 import { concretePath, endpointLabel } from "./types.js";
 
@@ -26,7 +27,7 @@ export const bfla: Check = {
 
   async run(ctx): Promise<Finding[]> {
     const { endpoint, http, config } = ctx;
-    if (!config.tokens.b) return []; // needs a second identity
+    if (!hasIdentity(config, "b")) return []; // needs a second identity
     if (endpoint.method !== "GET") return []; // safe reads only
     if (!endpoint.requiresAuth) return []; // that's missing-auth's job
     if (!PRIVILEGED_PATH.test(endpoint.path)) return [];

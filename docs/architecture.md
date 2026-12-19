@@ -43,6 +43,7 @@ export interface Endpoint {
   operationId?: string;
   requiresAuth: boolean;     // derived from the spec's security requirements
   pathParams: string[];      // ["id"] — names of {…} params in the path
+  pathParamValues: ReadonlyMap<string, string>; // example values from the spec
   // room to grow: requestBody schema, declared responses, tags
 }
 ```
@@ -56,7 +57,8 @@ also use it.
 - Use `SwaggerParser.dereference(spec)` so `$ref`s are resolved before we walk
   the tree. Accept a local path or an http(s) URL to the spec.
 - Walk `paths` → each method → build one `Endpoint`.
-- `requiresAuth`: true if the operation has a non-empty `security` array, or the
+- `requiresAuth`: true if the operation has a non-empty `security` array with no
+  empty object in it (`{}` makes auth optional), or the
   document has a global `security` and the operation doesn't override it with
   `security: []`. Be careful: an operation-level `security: []` explicitly means
   "no auth", overriding a global requirement.
@@ -131,6 +133,7 @@ refuses to run without it.
   `--json` is set, so CI can parse it. Nothing else goes to stdout in JSON mode
   (spinners/logs go to stderr).
 - **Exit code**: `1` if any finding meets or exceeds `failOn` severity, else `0`.
+  `2` on a configuration or spec error, or when the scan tested nothing.
   This is what makes apicheck a real CI gate in Bitbucket Pipelines.
 
 ## CI usage (the intended deployment)
