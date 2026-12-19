@@ -1,5 +1,5 @@
 {
-  "name": "@hoysengleang/apicheck",
+  "name": "@houysengleang/apicheck",
   "version": "0.1.0",
   "description": "Non-destructive CLI that scans your own HTTP APIs for common security and hygiene problems, mapped to the OWASP API Security Top 10.",
   "type": "module",
