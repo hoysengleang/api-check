@@ -72,5 +72,5 @@ Initial release.
 - Exit codes: `1` when a finding meets `--fail-on`, `2` on configuration/spec
   errors, `0` otherwise.
 
-[Unreleased]: https://github.com/hoysengleang/apicheck/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/hoysengleang/apicheck/releases/tag/v0.1.0
+[Unreleased]: https://github.com/hoysengleang/api-check/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hoysengleang/api-check/releases/tag/v0.1.0

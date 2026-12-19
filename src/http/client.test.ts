@@ -104,7 +104,7 @@ describe("HttpClient", () => {
   it("identifies itself with the package version and repository", async () => {
     const res = await client().request("/echo");
     expect(JSON.parse(res.bodyText).userAgent).toBe(
-      `apicheck/${pkg.version} (+https://github.com/hoysengleang/apicheck)`,
+      `apicheck/${pkg.version} (+https://github.com/hoysengleang/api-check)`,
     );
   });
 
